@@ -5,19 +5,9 @@ local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 
--- Load required modules with pcall safety
-local EggCmds, AreaEggSlotIdentity
-local success1, err1 = pcall(function()
-	EggCmds = require(ReplicatedStorage:WaitForChild("Library"):WaitForChild("Client"):WaitForChild("EggCmds"))
-end)
-local success2, err2 = pcall(function()
-	AreaEggSlotIdentity = require(ReplicatedStorage:WaitForChild("Library"):WaitForChild("Util"):WaitForChild("AreaEggSlotIdentity"))
-end)
-
-if not success1 or not success2 then
-	warn("AutoEggCollector: Failed to load core game modules.", err1, err2)
-	return
-end
+-- Load required modules
+local EggCmds = require(ReplicatedStorage.Library.Client.EggCmds)
+local AreaEggSlotIdentity = require(ReplicatedStorage.Library.Util.AreaEggSlotIdentity)
 
 local RETURN_CFRAME = CFrame.new(
 	517.913574, 70.8838043, -346.528625, 
@@ -26,15 +16,8 @@ local RETURN_CFRAME = CFrame.new(
 	-0.903579652, -0.104425296, 0.415498793
 )
 
-local CUSTOM_TARGET_CFRAME = CFrame.new(
-	3391.58667, 70.7714005, -320.783997, 
-	-0.0234023072, 0.0889857188, -0.995757878, 
-	-0.105834477, 0.990213215, 0.0909775347, 
-	0.994108319, 0.107514605, -0.0137555338
-)
-
 --------------------------------------------------------------------------------
--- UI SETUP
+-- CREATE UI WITH SPECIFIC EGG SELECTOR
 --------------------------------------------------------------------------------
 local screenGuiName = "AutoEggCollectorUI"
 if CoreGui:FindFirstChild(screenGuiName) then
@@ -47,9 +30,9 @@ screenGui.ResetOnSpawn = false
 screenGui.Parent = CoreGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 280, 0, 220)
+mainFrame.Size = UDim2.new(0, 260, 0, 220)
 mainFrame.Position = UDim2.new(0.05, 0, 0.2, 0)
-mainFrame.BackgroundColor3 = Color3.fromRGB(20, 15, 30)
+mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
 mainFrame.Draggable = true
@@ -60,7 +43,7 @@ corner.CornerRadius = UDim.new(0, 10)
 corner.Parent = mainFrame
 
 local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(110, 50, 160)
+stroke.Color = Color3.fromRGB(50, 50, 65)
 stroke.Thickness = 2
 stroke.Parent = mainFrame
 
@@ -68,19 +51,20 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, 0, 0, 30)
 titleLabel.BackgroundTransparency = 1
 titleLabel.Font = Enum.Font.GothamBold
-titleLabel.Text = "RuminLoHUB - Micko igop"
-titleLabel.TextColor3 = Color3.fromRGB(210, 160, 255)
+titleLabel.Text = "Specific Egg Selector"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 titleLabel.TextSize = 13
 titleLabel.Parent = mainFrame
 
+-- Selected Target Display Button
 local targetBtn = Instance.new("TextButton")
 targetBtn.Size = UDim2.new(0.85, 0, 0, 30)
 targetBtn.Position = UDim2.new(0.075, 0, 0.18, 0)
-targetBtn.BackgroundColor3 = Color3.fromRGB(35, 25, 50)
+targetBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
 targetBtn.BorderSizePixel = 0
 targetBtn.Font = Enum.Font.Gotham
-targetBtn.Text = "Target: Auto / Any ▾"
-targetBtn.TextColor3 = Color3.fromRGB(230, 230, 255)
+targetBtn.Text = "Target: All / Auto ▾"
+targetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 targetBtn.TextSize = 12
 targetBtn.Parent = mainFrame
 
@@ -88,10 +72,11 @@ local targetCorner = Instance.new("UICorner")
 targetCorner.CornerRadius = UDim.new(0, 6)
 targetCorner.Parent = targetBtn
 
+-- Scrolling List of Specific Active Eggs
 local eggListFrame = Instance.new("ScrollingFrame")
 eggListFrame.Size = UDim2.new(0.85, 0, 0, 90)
 eggListFrame.Position = UDim2.new(0.075, 0, 0.35, 0)
-eggListFrame.BackgroundColor3 = Color3.fromRGB(25, 18, 38)
+eggListFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
 eggListFrame.BorderSizePixel = 0
 eggListFrame.Visible = false
 eggListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -108,6 +93,7 @@ local listCorner = Instance.new("UICorner")
 listCorner.CornerRadius = UDim.new(0, 6)
 listCorner.Parent = eggListFrame
 
+-- On/Off Toggle Button
 local toggleButton = Instance.new("TextButton")
 toggleButton.Size = UDim2.new(0.85, 0, 0, 35)
 toggleButton.Position = UDim2.new(0.075, 0, 0.8, 0)
@@ -125,21 +111,21 @@ btnCorner.CornerRadius = UDim.new(0, 8)
 btnCorner.Parent = toggleButton
 
 --------------------------------------------------------------------------------
--- EGG SCANNER & UI POPULATION
+-- SPECIFIC EGG SCANNER & SELECTION
 --------------------------------------------------------------------------------
-local selectedEggUid: string? = nil
+local selectedEggUid: string? = nil -- nil means Auto/All
 
 local function refreshEggList()
-	-- FIXED: Clears only UI buttons, preserving UIListLayout and UICorner
 	for _, child in ipairs(eggListFrame:GetChildren()) do
 		if child:IsA("TextButton") then
 			child:Destroy()
 		end
 	end
 
+	-- Add "All / Auto" option at top
 	local allBtn = Instance.new("TextButton")
 	allBtn.Size = UDim2.new(1, 0, 0, 25)
-	allBtn.BackgroundColor3 = Color3.fromRGB(45, 30, 65)
+	allBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
 	allBtn.BorderSizePixel = 0
 	allBtn.Font = Enum.Font.Gotham
 	allBtn.Text = "Auto (Collect Any)"
@@ -158,27 +144,23 @@ local function refreshEggList()
 	if snapshot and snapshot.Records then
 		for _, record in ipairs(snapshot.Records) do
 			if record.State == "Slot" or record.State == "Dropped" then
-				local category = tostring(record.AssetCategory or "Egg")
-				local tag = "Cosmic"
-				local nestId = tostring(record.NestId or "Slot")
-				
-				local labelName = string.format("%s | [%s] (%s)", category, tag, nestId)
+				local labelName = string.format("%s (%s)", tostring(record.AssetCategory or "Egg"), tostring(record.NestId or "Slot"))
 				local eggUid = record.Uid
 
 				local optBtn = Instance.new("TextButton")
 				optBtn.Size = UDim2.new(1, 0, 0, 25)
-				optBtn.BackgroundColor3 = Color3.fromRGB(35, 25, 50)
+				optBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
 				optBtn.BorderSizePixel = 0
 				optBtn.Font = Enum.Font.Gotham
 				optBtn.Text = labelName
-				optBtn.TextColor3 = Color3.fromRGB(220, 200, 255)
-				optBtn.TextSize = 10
+				optBtn.TextColor3 = Color3.fromRGB(220, 220, 255)
+				optBtn.TextSize = 11
 				optBtn.ZIndex = 6
 				optBtn.Parent = eggListFrame
 
 				optBtn.MouseButton1Click:Connect(function()
 					selectedEggUid = eggUid
-					targetBtn.Text = "Target: " .. category .. " [Cosmic] ▾"
+					targetBtn.Text = "Target: " .. labelName .. " ▾"
 					eggListFrame.Visible = false
 				end)
 			end
@@ -194,9 +176,32 @@ targetBtn.MouseButton1Click:Connect(function()
 end)
 
 --------------------------------------------------------------------------------
--- FARMING LOOP LOGIC
+-- FARMING LOGIC
 --------------------------------------------------------------------------------
 local isRunning = false
+local farmThread: thread? = nil
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+	local humanoid = char:WaitForChild("Humanoid") :: Humanoid
+	humanoid.HealthChanged:Connect(function(health)
+		if isRunning and health <= 0 then
+			task.defer(function()
+				humanoid.Health = humanoid.MaxHealth
+			end)
+		end
+	end)
+end)
+
+if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+	local humanoid = LocalPlayer.Character.Humanoid :: Humanoid
+	humanoid.HealthChanged:Connect(function(health)
+		if isRunning and health <= 0 then
+			task.defer(function()
+				humanoid.Health = humanoid.MaxHealth
+			end)
+		end
+	end)
+end
 
 local function runFarmLoop()
 	while isRunning do
@@ -205,7 +210,7 @@ local function runFarmLoop()
 		local humanoid = char and char:FindFirstChild("Humanoid") :: Humanoid?
 		
 		if not hrp or not humanoid or humanoid.Health <= 0 then
-			task.wait(0.5)
+			task.wait(1)
 			continue
 		end
 
@@ -214,13 +219,20 @@ local function runFarmLoop()
 
 		if snapshot and snapshot.Records then
 			if selectedEggUid then
+				-- Find the exact specific Uid requested
 				for _, record in ipairs(snapshot.Records) do
 					if record.Uid == selectedEggUid and (record.State == "Slot" or record.State == "Dropped") then
 						targetEgg = record
 						break
 					end
 				end
+				-- If the specific egg was collected/despawned, reset or wait
+				if not targetEgg then
+					task.wait(1)
+					continue
+				end
 			else
+				-- Pick any available egg
 				for _, record in ipairs(snapshot.Records) do
 					if record.State == "Slot" or record.State == "Dropped" then
 						targetEgg = record
@@ -230,11 +242,12 @@ local function runFarmLoop()
 			end
 		end
 
-		if targetEgg and isRunning then
-			-- Safe teleport to target position
-			hrp.CFrame = CUSTOM_TARGET_CFRAME
+		if targetEgg and targetEgg.BottomCFrame and isRunning then
+			hrp.Anchored = true
+			hrp.CFrame = targetEgg.BottomCFrame * CFrame.new(0, 3, 0)
 			hrp.AssemblyLinearVelocity = Vector3.zero
-			task.wait(0.15)
+			task.wait(0.4)
+			hrp.Anchored = false
 
 			if not isRunning then break end
 
@@ -243,38 +256,33 @@ local function runFarmLoop()
 				slotKey = AreaEggSlotIdentity.BuildSlotKey(targetEgg.AreaId, targetEgg.NestId)
 			end
 
-			-- Attempt collection request
-			local success = EggCmds.RequestCarryAreaEgg(targetEgg.Uid, slotKey)
+			local success, err = EggCmds.RequestCarryAreaEgg(targetEgg.Uid, slotKey)
 			if success and isRunning then
-				task.wait(0.1)
+				task.wait(0.2)
+				hrp.Anchored = true
 				hrp.CFrame = RETURN_CFRAME
 				hrp.AssemblyLinearVelocity = Vector3.zero
-				task.wait(0.1)
+				task.wait(0.2)
+				hrp.Anchored = false
 				
-				-- If specific target egg was selected, stop running after successful collect
+				-- If targeting a single specific egg, turn off after collecting it
 				if selectedEggUid then
 					isRunning = false
 					toggleButton.Text = "OFF"
 					TweenService:Create(toggleButton, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(180, 50, 50) }):Play()
+					hrp.Anchored = false
 					break
 				end
 			end
 		else
-			task.wait(0.5)
+			task.wait(1)
 		end
-		task.wait(0.1)
-	end
-	
-	-- Unanchor safely on exit loop
-	local char = LocalPlayer.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if hrp then
-		hrp.Anchored = false
+		task.wait(0.3)
 	end
 end
 
 --------------------------------------------------------------------------------
--- EVENT BINDINGS
+-- TOGGLE BUTTON EVENT
 --------------------------------------------------------------------------------
 toggleButton.MouseButton1Click:Connect(function()
 	isRunning = not isRunning
@@ -282,8 +290,8 @@ toggleButton.MouseButton1Click:Connect(function()
 
 	if isRunning then
 		toggleButton.Text = "ON"
-		TweenService:Create(toggleButton, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(110, 50, 160) }):Play()
-		task.spawn(runFarmLoop)
+		TweenService:Create(toggleButton, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(50, 180, 80) }):Play()
+		farmThread = task.spawn(runFarmLoop)
 	else
 		toggleButton.Text = "OFF"
 		TweenService:Create(toggleButton, TweenInfo.new(0.2), { BackgroundColor3 = Color3.fromRGB(180, 50, 50) }):Play()
